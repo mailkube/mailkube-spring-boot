@@ -2,6 +2,7 @@ package com.mailkube.spring;
 
 import com.mailkube.MailkubeClient;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
@@ -12,7 +13,9 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Lazy;
+import org.springframework.core.env.Environment;
 import org.springframework.mail.MailSender;
+import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
 
 /**
  * The one config module: settings in, a configured client and sender out.
@@ -129,10 +132,19 @@ public class MailkubeAutoConfiguration {
      * <p>{@code @ConditionalOnProperty} with <b>no {@code matchIfMissing}</b>, so the endpoint is off
      * unless asked for. An HTTP endpoint that appears merely because a dependency was added is a
      * security surprise, and this one accepts unauthenticated POSTs by design.
+     *
+     * <p>Conditional on Spring MVC's handler mapping as well as on {@code spring-web}: the
+     * handshake is registered on that mapping, and a servlet application without Spring MVC has
+     * nothing to serve a controller through anyway. Named as a string for the same reason as the
+     * annotation class beside it.
      */
     @Configuration(proxyBeanMethods = false)
     @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
-    @ConditionalOnClass(name = "org.springframework.web.bind.annotation.RestController")
+    @ConditionalOnClass(
+            name = {
+                "org.springframework.web.bind.annotation.RestController",
+                "org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping"
+            })
     @ConditionalOnProperty(prefix = "mailkube.webhook", name = "enabled", havingValue = "true")
     public static class WebhookConfiguration {
 
@@ -148,6 +160,31 @@ public class MailkubeAutoConfiguration {
         public MailkubeWebhookController mailkubeWebhookController(
                 MailkubeProperties properties, ApplicationEventPublisher publisher) {
             return new MailkubeWebhookController(properties.getWebhook(), publisher);
+        }
+
+        /**
+         * Map the registration handshake beside the delivery, unless the application already does.
+         *
+         * <p>Not conditional on {@code mailkube.webhook.secret}: mailkube shows the secret only
+         * after the handshake has succeeded, so the GET has to be answered before one exists.
+         *
+         * <p>The mapping is named by its bean name, {@code requestMappingHandlerMapping}, because an
+         * application with the actuator holds a second bean of the same type that serves only
+         * endpoint controllers. The path is resolved from the controller's own placeholder, so the
+         * GET and the POST cannot disagree about where the endpoint is.
+         *
+         * @param controller the webhook controller
+         * @param mapping provides the application's annotated-controller mapping
+         * @param environment resolves the path placeholder
+         * @return the registration
+         */
+        @Bean
+        public MailkubeWebhookHandshake mailkubeWebhookHandshake(
+                MailkubeWebhookController controller,
+                @Qualifier("requestMappingHandlerMapping") ObjectProvider<RequestMappingHandlerMapping> mapping,
+                Environment environment) {
+            return new MailkubeWebhookHandshake(
+                    controller, mapping, environment.resolveRequiredPlaceholders(MailkubeWebhookController.PATH));
         }
     }
 }

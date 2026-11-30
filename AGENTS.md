@@ -35,7 +35,8 @@ src/main/java/com/mailkube/spring/
   MailkubeProperties.java          the settings surface, bound from mailkube.*
   MailkubeMailSender.java          the extension point, and the error translation
   MailkubePayload.java             the one payload module: SimpleMailMessage -> SDK arguments
-  MailkubeWebhookController.java   the inbound entry point (opt-in, no cryptography)
+  MailkubeWebhookController.java   the inbound entry point (opt-in, no cryptography) and the handshake rule
+  MailkubeWebhookHandshake.java    maps the handshake GET, unless the application already maps one
   MailkubeWebhookEvent.java        one Spring event carrying the SDK's typed event
   Version.java                    this artifact's own version, for the User-Agent suffix
 src/main/resources/META-INF/spring/

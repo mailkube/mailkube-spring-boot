@@ -63,6 +63,11 @@ dependencies {
     // `compileOnly` + `optional` is how a starter expresses that — it compiles the webhook
     // controller here and leaves the dependency out of the consumer's graph.
     compileOnly("org.springframework:spring-web")
+    // spring-webmvc for the handshake's registration only: MailkubeWebhookHandshake maps the GET on
+    // the application's RequestMappingHandlerMapping, which is not in spring-web. Optional for the
+    // same reason spring-web is, and the webhook configuration is conditional on its class, so an
+    // application without Spring MVC never loads it.
+    compileOnly("org.springframework:spring-webmvc")
     compileOnly("org.springframework.boot:spring-boot-configuration-processor")
     annotationProcessor(platform("org.springframework.boot:spring-boot-dependencies:$springBootVersion"))
     annotationProcessor("org.springframework.boot:spring-boot-configuration-processor")
