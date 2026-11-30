@@ -116,14 +116,72 @@ vacuously — which is worth saying, because an empty exclusion list otherwise l
 ## The webhook endpoint is off by default, and CSRF is documented rather than exempted
 
 - `@ConditionalOnProperty` with **no `matchIfMissing`**: an HTTP endpoint that appears merely because a
-  dependency landed on the classpath is a security surprise, and this one accepts unauthenticated POSTs.
+  dependency landed on the classpath is a security surprise, and this one accepts unauthenticated
+  requests.
+- **Nothing in it is conditional on `mailkube.webhook.secret`.** The controller exists once the
+  endpoint is enabled; the secret is read inside the POST handler alone, which answers `500` while it
+  is unset. That is what lets the handshake run before mailkube has shown anyone the secret.
 - `@RequestBody byte[]`, because the signature is computed over the bytes as received. A DTO parameter
   hands the stream to Jackson and re-serializing changes bytes; a `String` applies a charset decision
   the signature was not computed over.
 - **The starter never touches `SecurityFilterChain`.** With Spring Security present its CSRF filter
-  rejects the POST before the handler runs, and the fix belongs to the application: a library that
-  silently widened an application's security posture because a mail dependency was added would be a
-  far worse default. The README carries the one-line ignore.
+  rejects the POST before the handler runs, and an authorization rule that requires a login refuses
+  the GET and the POST alike. The fix belongs to the application: a library that silently widened an
+  application's security posture because a mail dependency was added would be a far worse default.
+  The README carries the one-line ignore, whose matchers name the path with no method and so open
+  both verbs.
+
+**This is a recorded deviation from the contract's unauthenticated-caller rule.** The contract asks
+the entry point to exempt itself from every protection that challenges a request with no session.
+Here the exemption is the application's one line. Each way for the starter to apply it itself
+changes the host's security configuration: a contributed `SecurityFilterChain` disables Boot's
+default chain the moment it exists, and a `WebSecurityCustomizer` takes the path out of Spring
+Security entirely. Both were weighed and declined on 2026-11-30.
+
+The contract's test half is met. `WebhookSecurityTest` runs Spring Security as a test dependency
+only, applies the README's two lines verbatim, and proves the handshake answers with no secret, a
+signed delivery is accepted with CSRF on, and an unsigned one reaches the controller's `400`. A
+control runs the default chain without the lines and sees both verbs refused, which is what makes
+the passes mean something. The same suite asserts the README still contains those exact lines, so
+**change the README's snippet and the test's chain together**. Every leg of the Boot matrix runs it,
+which covers Spring Security 6 and 7.
+
+## The handshake is mapped after every controller, so an application's own GET wins
+
+The contract has the entry point answer `GET <url>?hub.mode=subscribe&hub.challenge=<token>` on the
+delivery path. `MailkubeWebhookController.handshake` holds the rule (mode `subscribe`, a challenge of
+1 to 256 code points, echoed as `text/plain;charset=UTF-8`; anything else is `400` with
+`bad handshake`), and it carries **no mapping annotation**.
+
+Before the starter answered the probe, the public documentation told users to map that GET on the
+same path themselves. `RequestMappingHandlerMapping` registers every annotated handler in one pass and
+throws "Ambiguous mapping" when two of them claim an identical mapping, so an annotated `@GetMapping`
+here would have stopped each of those applications from starting on upgrade.
+
+So `MailkubeWebhookHandshake`, a `SmartInitializingSingleton`, runs once every singleton exists, when
+the mapping has already registered every controller, and asks it whether any mapping answers GET on
+the resolved path (a `GET` mapping, or one naming no method). If one does, the application's handler
+wins and one INFO line says the built-in handshake was skipped, the same back-off the configuration
+applies to an application's own `MailSender`. Otherwise it calls `registerMapping` for the GET with the
+mapping's own `BuilderConfiguration`, so the path is matched exactly as the annotated POST is.
+
+A property to switch the built-in handshake off was the alternative, and it was rejected: defaulting
+it on still breaks every upgrading application until someone reads a changelog, and defaulting it off
+contradicts the contract's "the handshake belongs to the package".
+
+Three consequences, each pinned in `WebhookHandshakeTest`:
+
+- **The mapping is looked up by bean name**, `requestMappingHandlerMapping`. With the actuator on the
+  classpath a second bean of the same type exists and serves only endpoint controllers.
+- **The path comes from one placeholder**, `MailkubeWebhookController.PATH`, which the `@PostMapping`
+  uses and the configuration resolves for the GET. The two cannot disagree about where the endpoint is.
+- **The comparison is on the resolved pattern as written.** An application handler mapped through a
+  wildcard that happens to cover the path is not detected, and Spring's specificity ordering chooses
+  between the two at request time. Such an application starts today and keeps starting.
+
+`spring-webmvc` joins `spring-web` as `compileOnly`, because `RequestMappingHandlerMapping` lives there,
+and the webhook configuration is conditional on that class as well. A servlet application without
+Spring MVC had no way to serve the controller anyway.
 
 The path is configurable, so the mapping resolves a property placeholder — annotation values are
 compile-time constants and cannot be computed.
@@ -131,7 +189,8 @@ compile-time constants and cannot be computed.
 ## `spring-web` is optional, and that is the second install shape
 
 A batch or worker application gets the mail sender without being pulled onto a web stack, so
-`spring-web` is `compileOnly` and the webhook configuration is nested behind `@ConditionalOnWebApplication`.
+`spring-web` and `spring-webmvc` are `compileOnly` and the webhook configuration is nested behind
+`@ConditionalOnWebApplication`.
 
 The contract requires CI to exercise every install shape. Here that is done **inside the normal suite**
 with Boot's `FilteredClassLoader` (`AutoConfigurationTest.servesTheSecondInstallShapeWithNoSpringWebOnTheClasspath`)

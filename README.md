@@ -142,7 +142,7 @@ belongs.
 | `mailkube.timeout` | the SDK's | per-request timeout, e.g. `30s` |
 | `mailkube.webhook.enabled` | `false` | map the webhook endpoint |
 | `mailkube.webhook.path` | `/mailkube/webhook` | where to map it |
-| `mailkube.webhook.secret` | — | signing secret, required when enabled |
+| `mailkube.webhook.secret` | unset | signing secret, required to accept deliveries; the handshake needs none |
 | `mailkube.webhook.tolerance` | the SDK's | timestamp skew allowed |
 
 An unset property is **omitted**, never passed as null, so the SDK's own environment fallbacks stay
@@ -160,6 +160,21 @@ security surprise, so you opt in:
 mailkube.webhook.enabled=true
 mailkube.webhook.secret=whsec_...
 ```
+
+Register the URL in mailkube exactly as it is mapped, for example
+`https://app.example.com/mailkube/webhook`. mailkube keeps an endpoint only after
+`GET <url>?hub.mode=subscribe&hub.challenge=<token>` answers `200` with the token as the body, and it
+follows no redirect, so a URL that redirects (a missing trailing slash, `http` to `https`) is refused.
+
+The controller answers that probe itself, on the same path as the deliveries. It needs no signing
+secret, because mailkube shows the secret only once registration has succeeded: enable the endpoint,
+register the URL, then set `mailkube.webhook.secret`. A well-formed probe gets the token back as
+`text/plain`; anything else gets `400`.
+
+If your application already maps `GET` on the webhook path, because earlier documentation asked you
+to answer the probe yourself, the starter leaves your handler in place and logs that it did so at
+startup. Your application keeps starting and keeps registering. Delete the handler whenever
+convenient to use the built-in one.
 
 Then listen. One event carries every webhook type; the SDK's sealed event type is what you switch
 on:
@@ -183,9 +198,11 @@ want otherwise.
 
 ### If you use Spring Security
 
-The webhook endpoint is an unauthenticated POST verified by signature, so CSRF protection rejects it.
-**This starter does not modify your `SecurityFilterChain`**, because a library that silently widened
-your application's security posture would be far worse than one line of configuration:
+The webhook endpoint takes an unauthenticated GET (the handshake) and an unauthenticated POST (each
+delivery, verified by signature). A login requirement refuses both, and CSRF protection refuses the
+POST. **This starter does not modify your `SecurityFilterChain`**, because a library that silently
+widened your application's security posture would be far worse than one line of configuration. The
+matchers below name the path without a method, so they open the GET and the POST alike:
 
 ```java
 http.csrf(csrf -> csrf.ignoringRequestMatchers("/mailkube/webhook"))
@@ -194,8 +211,8 @@ http.csrf(csrf -> csrf.ignoringRequestMatchers("/mailkube/webhook"))
 
 ## Non-web applications
 
-`spring-web` is an optional dependency. A batch or worker application gets the mail sender without
-being pulled onto a web stack, and the webhook controller is simply not registered.
+`spring-web` and `spring-webmvc` are optional dependencies. A batch or worker application gets the
+mail sender without being pulled onto a web stack, and the webhook controller is simply not registered.
 
 ## Contributing
 

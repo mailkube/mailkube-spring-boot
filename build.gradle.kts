@@ -63,6 +63,11 @@ dependencies {
     // `compileOnly` + `optional` is how a starter expresses that — it compiles the webhook
     // controller here and leaves the dependency out of the consumer's graph.
     compileOnly("org.springframework:spring-web")
+    // spring-webmvc for the handshake's registration only: MailkubeWebhookHandshake maps the GET on
+    // the application's RequestMappingHandlerMapping, which is not in spring-web. Optional for the
+    // same reason spring-web is, and the webhook configuration is conditional on its class, so an
+    // application without Spring MVC never loads it.
+    compileOnly("org.springframework:spring-webmvc")
     compileOnly("org.springframework.boot:spring-boot-configuration-processor")
     annotationProcessor(platform("org.springframework.boot:spring-boot-dependencies:$springBootVersion"))
     annotationProcessor("org.springframework.boot:spring-boot-configuration-processor")
@@ -82,6 +87,12 @@ dependencies {
     // controller rather than as a missing test dependency.
     testImplementation("org.springframework:spring-webmvc")
     testImplementation("jakarta.servlet:jakarta.servlet-api")
+    // Spring Security for WebhookSecurityTest only, which pins the README's exemption under the
+    // framework's protection. The starter never depends on Spring Security, so none of these
+    // reaches a consumer; versions come from the Boot BOM of the leg under test.
+    testImplementation("org.springframework.security:spring-security-config")
+    testImplementation("org.springframework.security:spring-security-web")
+    testImplementation("org.springframework.security:spring-security-test")
     testImplementation(platform("org.junit:junit-bom:6.1.3"))
     testImplementation("org.junit.jupiter:junit-jupiter")
     testImplementation("org.junit.jupiter:junit-jupiter-params")
