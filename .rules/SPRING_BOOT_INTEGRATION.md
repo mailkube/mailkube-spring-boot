@@ -132,13 +132,19 @@ vacuously — which is worth saying, because an empty exclusion list otherwise l
   both verbs.
 
 **This is a recorded deviation from the contract's unauthenticated-caller rule.** The contract asks
-the entry point to exempt itself from every protection that challenges a request with no session,
-and to pin that with a delivery accepted under the framework's protection enabled. Here the exemption
-is the application's one line, and no test runs Spring Security, because the starter does not depend
-on it and contributes nothing to it. Each way of closing the gap changes the host's security
-configuration (a contributed `SecurityFilterChain` disables Boot's default chain the moment it
-exists; a `WebSecurityCustomizer` takes the path out of Spring Security entirely), so whether to take
-one is a maintainer decision, not an implementation detail.
+the entry point to exempt itself from every protection that challenges a request with no session.
+Here the exemption is the application's one line. Each way for the starter to apply it itself
+changes the host's security configuration: a contributed `SecurityFilterChain` disables Boot's
+default chain the moment it exists, and a `WebSecurityCustomizer` takes the path out of Spring
+Security entirely. Both were weighed and declined on 2026-11-30.
+
+The contract's test half is met. `WebhookSecurityTest` runs Spring Security as a test dependency
+only, applies the README's two lines verbatim, and proves the handshake answers with no secret, a
+signed delivery is accepted with CSRF on, and an unsigned one reaches the controller's `400`. A
+control runs the default chain without the lines and sees both verbs refused, which is what makes
+the passes mean something. The same suite asserts the README still contains those exact lines, so
+**change the README's snippet and the test's chain together**. Every leg of the Boot matrix runs it,
+which covers Spring Security 6 and 7.
 
 ## The handshake is mapped after every controller, so an application's own GET wins
 

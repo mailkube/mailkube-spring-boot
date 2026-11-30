@@ -87,6 +87,12 @@ dependencies {
     // controller rather than as a missing test dependency.
     testImplementation("org.springframework:spring-webmvc")
     testImplementation("jakarta.servlet:jakarta.servlet-api")
+    // Spring Security for WebhookSecurityTest only, which pins the README's exemption under the
+    // framework's protection. The starter never depends on Spring Security, so none of these
+    // reaches a consumer; versions come from the Boot BOM of the leg under test.
+    testImplementation("org.springframework.security:spring-security-config")
+    testImplementation("org.springframework.security:spring-security-web")
+    testImplementation("org.springframework.security:spring-security-test")
     testImplementation(platform("org.junit:junit-bom:6.1.3"))
     testImplementation("org.junit.jupiter:junit-jupiter")
     testImplementation("org.junit.jupiter:junit-jupiter-params")
